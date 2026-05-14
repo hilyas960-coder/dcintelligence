@@ -1,0 +1,29 @@
+# EIA Power Plants Scraper Configuration
+#
+# Data source: EIA Form 860 — annual generator-level data for all US power plants.
+# API docs: https://www.eia.gov/opendata/browser/electricity/operating-generator-capacity
+
+source_name: eia_powerplants
+
+# EIA API v2 endpoint
+base_url: https://api.eia.gov/v2/electricity/operating-generator-capacity/data/
+
+# Pagination — EIA caps responses at 5000 records per request
+page_size: 5000
+
+# Request timeout in seconds
+timeout: 60
+
+# Which fields to request (smaller payload = faster scrape)
+data_fields:
+  - nameplate-capacity-mw
+  - operating-year-month
+  - planned-retirement-year-month
+  - county
+  - latitude
+  - longitude
+  - status
+  - energy-source-code
+
+# Facets to filter by (empty = all). Add e.g. stateid: [VA, AZ, TX] to narrow.
+facets: {}
