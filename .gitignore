@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Poetry
+poetry.lock  # comment this out if you want lockfile in version control (recommended)
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Data — never commit scraped data
+data/raw/
+data/processed/
+*.csv
+*.parquet
+
+# Docker
+docker-compose.override.yml
+
+# Logs
+*.log
+logs/
