@@ -2,7 +2,8 @@
 
 Usage:
     poetry run python scripts/run_scraper.py eia_powerplants
-    poetry run python scripts/run_scraper.py eia_powerplants --dry-run
+    poetry run python scripts/run_scraper.py loudoun_permits
+    poetry run python scripts/run_scraper.py loudoun_permits --dry-run
 """
 
 from __future__ import annotations
@@ -18,13 +19,14 @@ if TYPE_CHECKING:
     from src.common.base_scraper import BaseScraper
 
 
-# Registry of available scrapers. Add new ones here.
 def _get_scrapers() -> dict[str, type[BaseScraper]]:
     """Lazy import scrapers so missing deps in one don't break others."""
     from src.scrapers.eia_powerplants.scraper import EIAPowerPlantsScraper
+    from src.scrapers.loudoun_permits.scraper import LoudounPermitsScraper
 
     return {
         "eia_powerplants": EIAPowerPlantsScraper,
+        "loudoun_permits": LoudounPermitsScraper,
     }
 
 

@@ -1,0 +1,90 @@
+# Loudoun County Permits Scraper Configuration
+#
+# Data source: Loudoun County LandMARC permit system, exposed via ArcGIS REST.
+# Service catalog: https://logis.loudoun.gov/gis/rest/services/LMARC/LandMARC_Permits/MapServer
+#
+# We scrape BOTH layers:
+#   - Layer 1: Permits Issued (approved/active permits)
+#   - Layer 2: Permits Submitted (filed but not yet issued — the lead indicator)
+#
+# Records appear in Layer 2 the day they're filed. That's the wedge:
+# our buyers find out about projects MONTHS before the GC is selected.
+
+source_name: loudoun_permits
+
+# Service base — we'll append /1/query (issued) and /2/query (submitted)
+service_base_url: https://logis.loudoun.gov/gis/rest/services/LMARC/LandMARC_Permits/MapServer
+
+# Both layers we ingest, in priority order. Submitted = leading indicator.
+layers:
+  - layer_id: 2
+    layer_name: submitted
+    description: "Permits filed but not yet issued — lead indicator"
+  - layer_id: 1
+    layer_name: issued
+    description: "Permits that have been issued/approved"
+
+# ArcGIS pagination — service maxRecordCount is 8000, we stay safely under
+page_size: 2000
+timeout: 60
+
+# How far back to fetch on each run (rolling window).
+# 180 days = ~6 months covers the active pipeline.
+recent_days: 180
+
+# Commercial permit types to include. Source-exact strings.
+# Discovered via distinct-values query against layer 2.
+allowed_permit_types:
+  - "Building (Commercial)"
+  - "Electrical (Commercial)"
+  - "Elevator Construction (Commercial)"
+  - "Fire Protection (Commercial)"
+  - "Gas (Commercial)"
+  - "Mechanical (Commercial)"
+  - "Plumbing (Commercial)"
+  - "Zoning (Commercial)"
+
+# Mapping: source PermitType string → canonical normalized type.
+# Other counties will map their equivalents to the same canonical values
+# so cross-county queries work without conditional logic.
+permit_type_normalization:
+  "Building (Commercial)": commercial_building
+  "Electrical (Commercial)": commercial_electrical
+  "Elevator Construction (Commercial)": commercial_elevator
+  "Fire Protection (Commercial)": commercial_fire_protection
+  "Gas (Commercial)": commercial_gas
+  "Mechanical (Commercial)": commercial_mechanical
+  "Plumbing (Commercial)": commercial_plumbing
+  "Zoning (Commercial)": commercial_zoning
+
+# Fields to request from ArcGIS. Anything not listed isn't returned.
+# We request everything useful — extras land in raw_data JSONB.
+out_fields:
+  - APPLYDATE
+  - PermitNumber
+  - PermitGUID
+  - PermitType
+  - PermitStatus
+  - PermitWorkClass
+  - ParcelGUID
+  - ParcelPIN
+  - DataSnapshot
+  - ADDRESSLINE1
+  - ADDRESSLINE2
+  - ADDRESSLINE3
+  - STREETTYPE
+  - POSTDIRECTION
+  - PREDIRECTION
+  - CITY
+  - STATE
+  - UNITORSUITE
+  - DESCRIPTION
+  - ISSUEDATE
+  - FINALIZEDATE
+  - EXPIREDATE
+  - SQUAREFEET
+  - VALUE
+  - NAME
+  - ASSIGNEDTO
+
+raw_artifact_retention_days: 7
