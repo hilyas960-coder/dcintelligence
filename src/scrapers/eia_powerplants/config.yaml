@@ -1,0 +1,34 @@
+# EIA Power Plants Scraper Configuration
+#
+# Data source: EIA Form 860 — generator-level data for all US power plants.
+# API docs: https://www.eia.gov/opendata/documentation.php
+
+source_name: eia_powerplants
+
+# EIA API v2 endpoint
+base_url: https://api.eia.gov/v2/electricity/operating-generator-capacity/data/
+
+# Pagination — EIA caps responses at 5000 records per request
+page_size: 5000
+
+# Request timeout in seconds
+timeout: 60
+
+# Request only the most recent N months. EIA returns one row per generator-month,
+# so even 1 month gives us the current snapshot. We use 2 to be safe against
+# month-boundary races. This keeps raw artifacts ~200MB instead of 5-10GB.
+recent_months: 6
+
+# Which data columns to request. Other fields (period, plantid, generatorid,
+# plantName, stateid, energy_source_code, county, latitude, longitude, etc.)
+# come back automatically with every record.
+data_fields:
+  - nameplate-capacity-mw
+  - net-summer-capacity-mw
+
+# Facets to filter by (empty = all US). Valid facets: stateid, status, technology, energy_source.
+# Example to narrow: facets: { stateid: [VA, AZ, TX] }
+facets: {}
+
+# Auto-delete raw artifacts older than this many days
+raw_artifact_retention_days: 7
