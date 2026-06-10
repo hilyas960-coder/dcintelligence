@@ -55,7 +55,11 @@ class EIAPowerPlantsScraper(BaseScraper):
                     response = client.get(self.config["base_url"], params=params)
                     response.raise_for_status()
                 except httpx.HTTPError as e:
-                    raise FetchError(f"EIA API error at offset {offset}: {e}") from e
+                    # Scrub api_key from any URL in the error before raising/logging
+                    sanitized = self._scrub_secret(str(e))
+                    raise FetchError(
+                        f"EIA API error at offset {offset}: {sanitized}"
+                    ) from None
 
                 payload = response.json()
                 data = payload.get("response", {}).get("data", [])
@@ -81,7 +85,8 @@ class EIAPowerPlantsScraper(BaseScraper):
     def persist(self, models: list[Any], session: Any) -> int:
         """Override default persist to upsert on eia_plant_id.
 
-        EIA data is annual snapshots — we want to update existing rows, not duplicate them.
+        Batches inserts because Postgres has a 65k bind-parameter limit per query.
+        With 8 columns per row, max safe batch is ~8000 rows. We use 1000 for headroom.
         """
         from sqlalchemy.dialects.postgresql import insert
 
@@ -90,7 +95,9 @@ class EIAPowerPlantsScraper(BaseScraper):
         if not models:
             return 0
 
-        # Build the insert ... on conflict do update statement
+        BATCH_SIZE = 1000
+        total_persisted = 0
+
         rows = [
             {
                 "eia_plant_id": m.eia_plant_id,
@@ -105,27 +112,47 @@ class EIAPowerPlantsScraper(BaseScraper):
             for m in models
         ]
 
-        stmt = insert(PowerPlant).values(rows)
-        update_cols = {
-            col.name: col
-            for col in stmt.excluded
-            if col.name not in ("id", "eia_plant_id", "ingested_at", "project_id")
-        }
-        stmt = stmt.on_conflict_do_update(
-            index_elements=["eia_plant_id"],
-            set_=update_cols,
-        )
-        session.execute(stmt)
-        return len(rows)
+        for i in range(0, len(rows), BATCH_SIZE):
+            batch = rows[i : i + BATCH_SIZE]
+            stmt = insert(PowerPlant).values(batch)
+            update_cols = {
+                col.name: col
+                for col in stmt.excluded
+                if col.name not in ("id", "eia_plant_id", "ingested_at", "project_id")
+            }
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["eia_plant_id"],
+                set_=update_cols,
+            )
+            session.execute(stmt)
+            total_persisted += len(batch)
+            self.log.info(
+                "scraper.batch_persisted",
+                batch_num=i // BATCH_SIZE + 1,
+                batch_size=len(batch),
+                cumulative=total_persisted,
+            )
 
+        return total_persisted
+    
     def _build_params(self, offset: int, page_size: int) -> list[tuple[str, str]]:
         """Build query params. EIA wants repeated keys for arrays (data[], facets[]).
-
-        Returns list-of-tuples instead of dict so httpx serializes repeated keys correctly.
+         Returns list-of-tuples instead of dict so httpx serializes repeated keys correctly.
         """
+        from datetime import date
+
+        from dateutil.relativedelta import relativedelta  # noqa: I001
+
+        # Compute the start period for the date filter (N months ago)
+        recent_months = self.config.get("recent_months", 2)
+        start_period = (
+            date.today().replace(day=1) - relativedelta(months=recent_months)
+        ).strftime("%Y-%m")
+
         params: list[tuple[str, str]] = [
             ("api_key", settings.eia_api_key),
             ("frequency", "monthly"),
+            ("start", start_period),
             ("offset", str(offset)),
             ("length", str(page_size)),
             ("sort[0][column]", "period"),
@@ -138,3 +165,9 @@ class EIAPowerPlantsScraper(BaseScraper):
                 for val in facet_values:
                     params.append((f"facets[{facet_key}][]", val))
         return params
+
+        @staticmethod
+        def _scrub_secret(text: str) -> str:
+            """Remove api_key value from any string. Defensive logging hygiene."""
+            import re
+            return re.sub(r"api_key=[^&\s'\"]+", "api_key=***REDACTED***", text)

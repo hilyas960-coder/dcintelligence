@@ -170,6 +170,10 @@ class BaseScraper(ABC):
         """Save raw JSON to disk for debugging and reprocessing."""
         source_dir = settings.raw_data_dir / self.source_name
         source_dir.mkdir(parents=True, exist_ok=True)
+
+        # Auto-cleanup: delete artifacts older than retention window before saving new ones
+        self._cleanup_old_artifacts(source_dir)
+
         filename = started_at.strftime("%Y%m%dT%H%M%SZ") + ".json"
         self._raw_artifact_path = source_dir / filename
         self._raw_artifact_path.write_text(
@@ -180,6 +184,26 @@ class BaseScraper(ABC):
             path=str(self._raw_artifact_path),
             size_bytes=self._raw_artifact_path.stat().st_size,
         )
+
+    def _cleanup_old_artifacts(self, source_dir: Path, retention_days: int = 7) -> None:
+        """Delete raw artifacts older than retention_days. Keeps disk usage bounded."""
+        from datetime import timedelta
+
+        cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+        deleted = 0
+        freed_bytes = 0
+        for f in source_dir.glob("*.json"):
+            mtime = datetime.fromtimestamp(f.stat().st_mtime, tz=UTC)
+            if mtime < cutoff:
+                freed_bytes += f.stat().st_size
+                f.unlink()
+                deleted += 1
+        if deleted > 0:
+            self.log.info(
+                "scraper.cleanup_old_artifacts",
+                deleted=deleted,
+                freed_mb=round(freed_bytes / 1_048_576, 1),
+            )
 
     def _begin_run(self) -> None:
         with get_session() as session:
