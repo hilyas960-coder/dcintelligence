@@ -114,24 +114,70 @@ class Project(Base):
 
 # ─── Source-specific tables ─────────────────────────────────
 
-
 class Permit(Base):
+    """Building/land permits from county jurisdictions.
+
+    Generic schema that works across counties. Source-specific fields
+    are preserved in raw_data JSONB for fidelity.
+
+    Adding a new county = a new scraper that maps source fields to this schema.
+    No table-per-county. One Permit table, source-tagged.
+    """
+
     __tablename__ = "permits"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"))
+
+    # ── Identity ──
     source: Mapped[str] = mapped_column(String(100), nullable=False)
     # e.g. 'loudoun_county', 'prince_william_county'
     permit_number: Mapped[str | None] = mapped_column(String(100))
-    applicant_raw: Mapped[str | None] = mapped_column(Text)
-    parcel_id: Mapped[str | None] = mapped_column(String(100))
+
+    # ── Source-original type strings (NOT normalized) ──
+    permit_type_raw: Mapped[str | None] = mapped_column(String(100))
+    permit_work_class_raw: Mapped[str | None] = mapped_column(String(100))
+    permit_status_raw: Mapped[str | None] = mapped_column(String(100))
+
+    # ── Normalized type (for cross-county queries) ──
+    permit_type_normalized: Mapped[str | None] = mapped_column(String(50))
+    # 'commercial_building' | 'commercial_electrical' | 'commercial_mechanical' |
+    # 'commercial_plumbing' | 'zoning_commercial' | 'land_development' | 'other'
+
+    # ── Dates ──
     filed_date: Mapped[date | None] = mapped_column(Date)
-    permit_type: Mapped[str | None] = mapped_column(String(100))
+    issued_date: Mapped[date | None] = mapped_column(Date)
+    finalized_date: Mapped[date | None] = mapped_column(Date)
+    expire_date: Mapped[date | None] = mapped_column(Date)
+
+    # ── Project details ──
+    description: Mapped[str | None] = mapped_column(Text)
+    applicant_raw: Mapped[str | None] = mapped_column(Text)
+
+    # ── Address (structured + display) ──
+    address_line: Mapped[str | None] = mapped_column(Text)
+    address_street: Mapped[str | None] = mapped_column(String(255))
+    address_unit: Mapped[str | None] = mapped_column(String(50))
+    city: Mapped[str | None] = mapped_column(String(100))
+    state: Mapped[str | None] = mapped_column(String(2))
+    zip_code: Mapped[str | None] = mapped_column(String(20))
+    parcel_id: Mapped[str | None] = mapped_column(String(100))
+
+    # ── Project size ──
     valuation: Mapped[Decimal | None] = mapped_column(Numeric(15, 2))
+    square_feet: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+
+    # ── Computed flags (set at ingest time, indexed for fast queries) ──
+    is_data_center_related: Mapped[bool] = mapped_column(default=False, nullable=False)
+
+    # ── Source raw + provenance ──
     raw_data: Mapped[dict] = mapped_column(JSONB, nullable=False)
     raw_url: Mapped[str | None] = mapped_column(Text)
     ingested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     project: Mapped[Project | None] = relationship(back_populates="permits")
@@ -140,7 +186,11 @@ class Permit(Base):
         UniqueConstraint("source", "permit_number", name="uq_permits_source_number"),
         Index("ix_permits_filed_date", "filed_date"),
         Index("ix_permits_project", "project_id"),
+        Index("ix_permits_source", "source"),
+        Index("ix_permits_dc_filed", "is_data_center_related", "filed_date"),
+        Index("ix_permits_normalized_type", "permit_type_normalized"),
     )
+
 
 
 class PowerPlant(Base):
