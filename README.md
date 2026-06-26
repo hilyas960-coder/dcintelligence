@@ -2,6 +2,41 @@
 
 Data center and power infrastructure intelligence platform.
 
+It aggregates public records (county permits, rezoning filings, utility
+interconnection queues, EIA data) into a normalized database, resolves them into
+canonical projects, and publishes a programmatic-SEO public site.
+
+## Pipeline at a glance
+
+```
+scrape ──► permits ──► resolve ──► companies + locations + projects ──► export ──► static site
+(scrapers)  (raw,      (parcel-keyed   (canonical, deduped)            (JSON)    (SEO pages + map)
+            source-     entity
+            shaped)     resolution)
+```
+
+Two commands run the whole thing locally:
+
+```bash
+poetry run python scripts/run_scraper.py loudoun_permits   # scrape + auto-resolve to canonical projects
+poetry run python scripts/export_site_data.py --build      # export canonical data + build the site
+```
+
+In CI, `.github/workflows/refresh.yml` runs this daily and deploys the site to
+GitHub Pages. See **Public site** and **Continuous deployment** below.
+
+Key components added on top of the scrapers:
+
+- `src/resolution/entity_resolver.py` — groups permits by parcel into canonical
+  `Project`/`Company`/`Location` rows (idempotent). Wired to run automatically
+  after every scrape via `scripts/run_scraper.py`.
+- `src/common/operators.py` — operator-name resolution (parcel owner → canonical).
+- `src/common/loudoun_parcels.py` — parcel → centroid + owner geocoding (cached).
+- `src/common/dc_keywords.py` — `is_substantive_dc_project()` precision filter on
+  top of the high-recall DB flag.
+- `scripts/export_site_data.py` — dumps canonical data to `site/data/projects.json`.
+- `site/` — zero-dependency static-site generator (see `site/README.md`).
+
 ## Stack
 
 - **Python 3.13** + **Poetry**
@@ -63,6 +98,40 @@ poetry run ipython
 >>> with get_session() as s:
 ...     print(s.query(Project).count())
 ```
+
+## Public site
+
+The `site/` folder is a self-contained static-site generator (pure Python, no
+deps) that turns canonical project data into SEO pages — one per county,
+operator, and project — plus an interactive clustered map.
+
+```bash
+# After exporting data (scripts/export_site_data.py), build + preview:
+cd site
+python3 build.py
+cd dist && python3 -m http.server 8000   # → http://localhost:8000
+```
+
+- Data contract: `site/data/projects.json` (written by `scripts/export_site_data.py`).
+- Generated output: `site/dist/` (git-ignored).
+- Hosting under a subpath (e.g. GitHub project Pages) is handled by the
+  `BASE_PATH` / `BASE_URL` env vars; empty = served at root.
+- Full details: `site/README.md`.
+
+## Continuous deployment
+
+`.github/workflows/refresh.yml` runs the pipeline daily (06:00 UTC) and on manual
+dispatch, then deploys the site to GitHub Pages.
+
+To activate:
+
+1. **Settings → Pages → Source: GitHub Actions.**
+2. *(optional)* add repo secrets:
+   - `EIA_API_KEY` — enables the EIA power-plants scraper.
+   - `DATABASE_URL` — a managed Postgres (Neon/Supabase/RDS) for **persistence**.
+     Without it, each run uses a throwaway Postgres container: the published site
+     is always fresh, but no history accumulates between runs.
+3. **Actions → "Refresh & Deploy" → Run workflow** (or wait for the schedule).
 
 ## Schema changes
 

@@ -1,0 +1,112 @@
+name: Refresh & Deploy
+
+# Runs the full pipeline on a schedule: scrape -> resolve -> export -> build,
+# then publishes the static site to GitHub Pages.
+#
+# Database:
+#   By default this uses a throwaway Postgres service container — every run
+#   re-scrapes public data from scratch and rebuilds the site. Nothing persists
+#   between runs (no history / first_seen tracking), but the published site is
+#   always current.
+#   To accumulate history, set a DATABASE_URL repository secret pointing at a
+#   managed Postgres (Neon, Supabase, RDS, ...). The workflow uses it
+#   automatically and the service container is ignored.
+#
+# Optional secrets:
+#   DATABASE_URL  — managed Postgres for persistence (else ephemeral container)
+#   EIA_API_KEY   — enables the EIA power-plants scraper (https://www.eia.gov/opendata/register.php)
+#
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # daily at 06:00 UTC
+  workflow_dispatch: {} # manual "Run workflow" button
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: refresh-pages
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: dcintel
+          POSTGRES_PASSWORD: dcintel_local_dev
+          POSTGRES_DB: dcintel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Managed DB if the secret is set, otherwise the ephemeral service container.
+      DATABASE_URL: ${{ secrets.DATABASE_URL || 'postgresql+psycopg://dcintel:dcintel_local_dev@localhost:5432/dcintel' }}
+      EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+      ENVIRONMENT: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Poetry
+        run: pipx install poetry
+
+      - name: Cache Poetry dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pypoetry
+          key: poetry-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
+          restore-keys: poetry-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: poetry install --without dev
+
+      - name: Apply migrations
+        run: poetry run alembic upgrade head
+
+      - name: Scrape Loudoun permits (auto-resolves entities)
+        run: poetry run python scripts/run_scraper.py loudoun_permits
+
+      - name: Scrape EIA power plants (if key configured)
+        if: ${{ env.EIA_API_KEY != '' }}
+        run: poetry run python scripts/run_scraper.py eia_powerplants
+
+      - name: Export canonical data & build site
+        env:
+          # GitHub project Pages serve under /<repo>/ at <owner>.github.io.
+          BASE_PATH: /${{ github.event.repository.name }}
+          BASE_URL: https://${{ github.repository_owner }}.github.io
+        run: poetry run python scripts/export_site_data.py --build
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+
+  deploy:
+    needs: refresh
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

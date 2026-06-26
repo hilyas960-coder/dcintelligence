@@ -30,6 +30,25 @@ def _get_scrapers() -> dict[str, type[BaseScraper]]:
     }
 
 
+def _run_resolution(log) -> None:
+    """Refresh canonical entities from freshly-ingested rows. Idempotent."""
+    from src.common.db import SessionLocal
+    from src.resolution.entity_resolver import resolve
+
+    session = SessionLocal()
+    try:
+        stats = resolve(session, logger=log)
+        session.commit()
+        log.info("run_scraper.resolved", **stats)
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        # Resolution is a follow-on step: a failure here must not mask a
+        # successful scrape. Surface it loudly but don't fail the whole run.
+        log.error("run_scraper.resolve_failed", error=str(exc))
+    finally:
+        session.close()
+
+
 @click.command()
 @click.argument("scraper_name")
 @click.option(
@@ -37,7 +56,13 @@ def _get_scrapers() -> dict[str, type[BaseScraper]]:
     is_flag=True,
     help="Fetch and transform but do not persist to DB.",
 )
-def main(scraper_name: str, dry_run: bool) -> None:
+@click.option(
+    "--resolve/--no-resolve",
+    default=True,
+    show_default=True,
+    help="Run entity resolution after a successful scrape to refresh canonical projects.",
+)
+def main(scraper_name: str, dry_run: bool, resolve: bool) -> None:
     """Run a scraper by name."""
     configure_logging()
     log = get_logger("run_scraper")
@@ -51,7 +76,7 @@ def main(scraper_name: str, dry_run: bool) -> None:
         )
         sys.exit(1)
 
-    log.info("run_scraper.start", scraper=scraper_name, dry_run=dry_run)
+    log.info("run_scraper.start", scraper=scraper_name, dry_run=dry_run, resolve=resolve)
     scraper = scrapers[scraper_name]()
     try:
         result = scraper.run(dry_run=dry_run)
@@ -59,6 +84,13 @@ def main(scraper_name: str, dry_run: bool) -> None:
     except Exception as exc:
         log.exception("run_scraper.failed", error=str(exc))
         sys.exit(1)
+
+    if dry_run:
+        log.info("run_scraper.resolve_skipped", reason="dry-run")
+    elif not resolve:
+        log.info("run_scraper.resolve_skipped", reason="--no-resolve")
+    else:
+        _run_resolution(log)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,8 @@
+# Deploy config for Netlify (works the same idea on Vercel / Cloudflare Pages).
+# The site is pre-built static HTML — no runtime, no server.
+[build]
+  command = "python3 build.py"
+  publish = "dist"
+
+[build.environment]
+  PYTHON_VERSION = "3.11"
