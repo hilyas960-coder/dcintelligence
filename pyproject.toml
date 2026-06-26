@@ -20,6 +20,9 @@ structlog = "^24.4.0"        # structured logging
 python-dotenv = "^1.0.1"
 click = "^8.1.7"             # CLI for run_scraper.py
 python-dateutil = "^2.9.0.post0"
+streamlit = "^1.58.0"
+altair = "^6.2.1"
+pandas = "^3.0.3"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.4"
