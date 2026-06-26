@@ -22,6 +22,8 @@ on:
   schedule:
     - cron: "0 6 * * *" # daily at 06:00 UTC
   workflow_dispatch: {} # manual "Run workflow" button
+  push:
+    branches: [main] # redeploy on every merge to main
 
 permissions:
   contents: read
