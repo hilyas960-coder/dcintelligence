@@ -1,0 +1,39 @@
+---
+import Layout from "../../components/Layout.astro";
+import { getProjects, agg, slugify, groupBy, fmt } from "../../lib/data";
+
+const projects = await getProjects();
+const byOperator = groupBy(projects, (p) => slugify(p.operator));
+---
+
+<Layout
+  title="Data Center Operators | GridScope"
+  description="Browse data center operators and their U.S. project pipelines."
+  breadcrumbs={[{ label: "Home", href: "/" }, { label: "Operators" }]}
+>
+  <div class="hero">
+    <div class="wrap">
+      <h1>Data center operators</h1>
+      <p class="lede">{byOperator.size} operators tracked. Select one to see every project we're following.</p>
+    </div>
+  </div>
+  <section>
+    <div class="wrap">
+      <div class="grid">
+        {
+          [...byOperator]
+            .sort((a, b) => a[1][0].operator.localeCompare(b[1][0].operator))
+            .map(([slug, rows]) => {
+              const a = agg(rows);
+              return (
+                <div class="card">
+                  <h3><a href={`/operators/${slug}/`}>{rows[0].operator}</a></h3>
+                  <div class="meta">{a.count} projects · {fmt(a.totalMw)} MW</div>
+                </div>
+              );
+            })
+        }
+      </div>
+    </div>
+  </section>
+</Layout>

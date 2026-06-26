@@ -1,0 +1,76 @@
+---
+import Layout from "../../components/Layout.astro";
+import Capture from "../../components/Capture.astro";
+import { getProjects, slugify, fmt, statusClass } from "../../lib/data";
+
+export async function getStaticPaths() {
+  const projects = await getProjects();
+  return projects.map((p) => ({ params: { id: p.id }, props: { p } }));
+}
+
+const { p } = Astro.props;
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "Place",
+    name: p.name,
+    description: p.summary,
+    address: { "@type": "PostalAddress", addressLocality: p.county, addressRegion: p.state, addressCountry: "US" },
+    ...(p.lat != null && p.lng != null
+      ? { geo: { "@type": "GeoCoordinates", latitude: p.lat, longitude: p.lng } }
+      : {}),
+    url: new URL(`/projects/${p.id}/`, Astro.site).href,
+  },
+];
+---
+
+<Layout
+  title={`${p.name} — ${p.county}, ${p.state} | GridScope`}
+  description={`${p.name} by ${p.operator} in ${p.county}, ${p.state}. ${fmt(p.capacity_mw)} MW. Status: ${p.status}.`}
+  breadcrumbs={[
+    { label: "Home", href: "/" },
+    { label: "Counties", href: "/data-centers/" },
+    { label: p.county, href: `/data-centers/${slugify(p.county)}/` },
+    { label: p.name },
+  ]}
+  jsonLd={jsonLd}
+>
+  <div class="hero">
+    <div class="wrap">
+      <h1>{p.name}</h1>
+      <p class="lede">{p.summary}</p>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <div class="detail-grid">
+        <div class="panel">
+          <h2>Project details</h2>
+          <dl class="kv">
+            <dt>Operator</dt><dd><a href={`/operators/${slugify(p.operator)}/`}>{p.operator}</a></dd>
+            <dt>Status</dt><dd><span class={`badge ${statusClass(p.status)}`}>{p.status}</span></dd>
+            <dt>County</dt><dd><a href={`/data-centers/${slugify(p.county)}/`}>{p.county}, {p.state}</a></dd>
+            <dt>Capacity</dt><dd>{fmt(p.capacity_mw)} MW</dd>
+            <dt>Building size</dt><dd>{fmt(p.building_sqft)} sq ft</dd>
+            <dt>Parcel</dt><dd>{p.parcel ?? "—"}</dd>
+            <dt>Permit / filing</dt><dd>{p.permit_id ?? "—"}</dd>
+            <dt>Filed</dt><dd>{p.permit_date ?? "—"}</dd>
+            <dt>Source</dt><dd>{p.source_url ? <a href={p.source_url} rel="nofollow">{p.source}</a> : (p.source ?? "—")}</dd>
+          </dl>
+        </div>
+        <div class="panel">
+          <h2 class="lock">🔒 Unlock with alerts</h2>
+          <p class="sub">
+            Capacity history, parcel ownership, interconnection status and document links are
+            available to subscribers. Get free alerts to start.
+          </p>
+          <p><a href="/#alerts">Get alerts →</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap"><Capture /></div>
+</Layout>

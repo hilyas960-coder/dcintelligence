@@ -1,0 +1,84 @@
+---
+import Layout from "../../components/Layout.astro";
+import Capture from "../../components/Capture.astro";
+import { getProjects, agg, slugify, groupBy, fmt, statusClass } from "../../lib/data";
+
+export async function getStaticPaths() {
+  const projects = await getProjects();
+  const byCounty = groupBy(projects, (p) => slugify(p.county));
+  return [...byCounty].map(([slug, rows]) => ({ params: { county: slug }, props: { rows } }));
+}
+
+const { rows } = Astro.props;
+const a = agg(rows);
+const county = rows[0].county;
+const state = rows[0].state;
+const sorted = [...rows].sort((x, y) => (y.capacity_mw ?? 0) - (x.capacity_mw ?? 0));
+const statusLine = Object.entries(a.statuses)
+  .sort((x, y) => y[1] - x[1])
+  .map(([k, v]) => `${v} ${k.toLowerCase()}`)
+  .join(", ");
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: `Data center projects in ${county}, ${state}`,
+    numberOfItems: a.count,
+    itemListElement: rows.map((p, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      name: p.name,
+      url: new URL(`/projects/${p.id}/`, Astro.site).href,
+    })),
+  },
+];
+---
+
+<Layout
+  title={`Data Center Projects in ${county}, ${state} (${a.count} tracked) | GridScope`}
+  description={`Track ${a.count} data center projects in ${county}, ${state} — ${fmt(a.totalMw)} MW of capacity across permits, rezonings and interconnection filings.`}
+  breadcrumbs={[{ label: "Home", href: "/" }, { label: "Counties", href: "/data-centers/" }, { label: county }]}
+  jsonLd={jsonLd}
+>
+  <div class="hero">
+    <div class="wrap">
+      <h1>Data center projects in {county}, {state}</h1>
+      <p class="lede">
+        GridScope is tracking <strong>{a.count} data center {a.count === 1 ? "project" : "projects"}</strong>
+        in {county}, {state}, representing <strong>{fmt(a.totalMw)} MW</strong> of planned and operational
+        capacity across <strong>{a.operators.length} {a.operators.length === 1 ? "operator" : "operators"}</strong>.
+        Current status breakdown: {statusLine}.
+      </p>
+      <div class="stats">
+        <div class="stat"><div class="n">{a.count}</div><div class="l">projects</div></div>
+        <div class="stat"><div class="n">{fmt(a.totalMw)} MW</div><div class="l">capacity</div></div>
+        <div class="stat"><div class="n">{a.operators.length}</div><div class="l">operators</div></div>
+        <div class="stat"><div class="n">{(a.statuses["Under Construction"] ?? 0) + (a.statuses["Proposed"] ?? 0)}</div><div class="l">in pipeline</div></div>
+      </div>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>Tracked projects</h2>
+      <table>
+        <thead><tr><th>Project</th><th>Operator</th><th>Status</th><th class="num">Capacity</th></tr></thead>
+        <tbody>
+          {
+            sorted.map((p) => (
+              <tr>
+                <td><a href={`/projects/${p.id}/`}>{p.name}</a></td>
+                <td><a href={`/operators/${slugify(p.operator)}/`}>{p.operator}</a></td>
+                <td><span class={`badge ${statusClass(p.status)}`}>{p.status}</span></td>
+                <td class="num">{fmt(p.capacity_mw)} MW</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="wrap"><Capture /></div>
+</Layout>

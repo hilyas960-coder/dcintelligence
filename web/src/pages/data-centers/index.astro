@@ -1,0 +1,39 @@
+---
+import Layout from "../../components/Layout.astro";
+import { getProjects, agg, slugify, groupBy, fmt } from "../../lib/data";
+
+const projects = await getProjects();
+const byCounty = groupBy(projects, (p) => slugify(p.county));
+---
+
+<Layout
+  title="Data Center Projects by County | GridScope"
+  description="Browse U.S. data center and power infrastructure projects by county."
+  breadcrumbs={[{ label: "Home", href: "/" }, { label: "Counties" }]}
+>
+  <div class="hero">
+    <div class="wrap">
+      <h1>Data center projects by county</h1>
+      <p class="lede">{byCounty.size} counties tracked. Select a county to see its full pipeline.</p>
+    </div>
+  </div>
+  <section>
+    <div class="wrap">
+      <div class="grid">
+        {
+          [...byCounty]
+            .sort((a, b) => a[1][0].county.localeCompare(b[1][0].county))
+            .map(([slug, rows]) => {
+              const a = agg(rows);
+              return (
+                <div class="card">
+                  <h3><a href={`/data-centers/${slug}/`}>{rows[0].county}, {rows[0].state}</a></h3>
+                  <div class="meta">{a.count} projects · {fmt(a.totalMw)} MW</div>
+                </div>
+              );
+            })
+        }
+      </div>
+    </div>
+  </section>
+</Layout>

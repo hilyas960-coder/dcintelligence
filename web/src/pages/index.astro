@@ -1,0 +1,181 @@
+---
+import Layout from "../components/Layout.astro";
+import Capture from "../components/Capture.astro";
+import { getProjects, agg, slugify, groupBy, fmt, statusClass } from "../lib/data";
+
+const projects = await getProjects();
+const total = agg(projects);
+
+const byCounty = groupBy(projects, (p) => slugify(p.county));
+const byOperator = groupBy(projects, (p) => slugify(p.operator));
+const states = [...new Set(projects.map((p) => p.state))].sort();
+const statuses = [...new Set(projects.map((p) => p.status))].sort();
+
+const projUrl = (p: (typeof projects)[number]) => `/projects/${p.id}/`;
+const opUrl = (p: (typeof projects)[number]) => `/operators/${slugify(p.operator)}/`;
+const coUrl = (p: (typeof projects)[number]) => `/data-centers/${slugify(p.county)}/`;
+
+// data for the client map + search
+const rowsData = projects.map((p) => ({
+  name: p.name,
+  operator: p.operator,
+  county: p.county,
+  state: p.state,
+  status: p.status,
+  capacity_mw: p.capacity_mw,
+  url: projUrl(p),
+  operator_url: opUrl(p),
+  lat: p.lat,
+  lng: p.lng,
+}));
+const countiesData = Object.fromEntries(
+  [...byCounty].map(([slug, rows]) => {
+    const a = agg(rows);
+    return [slug, { name: rows[0].county, url: `/data-centers/${slug}/`, count: a.count, mw: a.totalMw }];
+  })
+);
+
+const sorted = [...projects].sort((a, b) => (b.capacity_mw ?? 0) - (a.capacity_mw ?? 0));
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "GridScope",
+    url: Astro.site?.href,
+    potentialAction: {
+      "@type": "SearchAction",
+      target: `${Astro.site?.href}?q={search_term_string}`,
+      "query-input": "required name=search_term_string",
+    },
+  },
+];
+---
+
+<Layout
+  title="GridScope — U.S. Data Center & Power Project Tracker"
+  description="Track U.S. data center and power infrastructure projects — permits, rezonings, interconnection queues and EIA data in one searchable, continuously updated database."
+  jsonLd={jsonLd}
+>
+  <link
+    slot="head"
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link slot="head" rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link slot="head" rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+
+  <div class="hero">
+    <div class="wrap">
+      <h1>Track every U.S. data center &amp; power project — before your competitors do.</h1>
+      <p class="lede">
+        GridScope aggregates public permits, rezoning filings, utility interconnection queues and
+        EIA data into one continuously updated, searchable database.
+      </p>
+      <div class="stats">
+        <div class="stat"><div class="n">{fmt(total.count)}</div><div class="l">projects tracked</div></div>
+        <div class="stat"><div class="n">{fmt(total.totalMw)} MW</div><div class="l">capacity in pipeline</div></div>
+        <div class="stat"><div class="n">{byCounty.size}</div><div class="l">counties covered</div></div>
+        <div class="stat"><div class="n">{byOperator.size}</div><div class="l">operators</div></div>
+      </div>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>Project map</h2>
+      <p class="sub">Every tracked project, plotted. Marker size reflects capacity; click for details.</p>
+      <div id="map"></div>
+      <div class="map-legend">
+        <span><span class="dot" style="background:#fbbf24"></span> Proposed</span>
+        <span><span class="dot" style="background:#22d3ee"></span> Permitted</span>
+        <span><span class="dot" style="background:#60a5fa"></span> Under construction</span>
+        <span><span class="dot" style="background:#34d399"></span> Operational</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Project tracker</h2>
+      <p class="sub">Search {fmt(total.count)} tracked projects. Filter by status and state.</p>
+      <div class="toolbar">
+        <input id="q" type="search" placeholder="Search by project, operator, or county…" />
+        <select id="status"><option value="">All statuses</option>{statuses.map((s) => <option>{s}</option>)}</select>
+        <select id="stateFilter"><option value="">All states</option>{states.map((s) => <option>{s}</option>)}</select>
+      </div>
+      <p class="sub" id="resultCount"></p>
+      <table>
+        <thead><tr><th>Project</th><th>Operator</th><th>Status</th><th class="num">Capacity</th></tr></thead>
+        <tbody id="rows">
+          {
+            sorted.map((p) => (
+              <tr>
+                <td>
+                  <a href={projUrl(p)}>{p.name}</a>
+                  <div style="color:var(--muted);font-size:12px">{p.county}, {p.state}</div>
+                </td>
+                <td><a href={opUrl(p)}>{p.operator}</a></td>
+                <td><span class={`badge ${statusClass(p.status)}`}>{p.status}</span></td>
+                <td class="num">{fmt(p.capacity_mw)} MW</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="wrap"><Capture /></div>
+
+  <section>
+    <div class="wrap">
+      <h2>Browse by county</h2>
+      <p class="sub">Per-county pipelines with computed capacity and status breakdowns.</p>
+      <div class="grid">
+        {
+          [...byCounty]
+            .sort((a, b) => b[1].length - a[1].length)
+            .map(([slug, rows]) => {
+              const a = agg(rows);
+              return (
+                <div class="card">
+                  <h3><a href={`/data-centers/${slug}/`}>{rows[0].county}</a></h3>
+                  <div class="meta">{a.count} projects · {fmt(a.totalMw)} MW tracked</div>
+                </div>
+              );
+            })
+        }
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Browse by operator</h2>
+      <p class="sub">Every tracked project, grouped by the company behind it.</p>
+      <div class="grid">
+        {
+          [...byOperator]
+            .sort((a, b) => agg(b[1]).totalMw - agg(a[1]).totalMw)
+            .map(([slug, rows]) => {
+              const a = agg(rows);
+              return (
+                <div class="card">
+                  <h3><a href={`/operators/${slug}/`}>{rows[0].operator}</a></h3>
+                  <div class="meta">{a.count} projects · {fmt(a.totalMw)} MW</div>
+                </div>
+              );
+            })
+        }
+      </div>
+    </div>
+  </section>
+
+  <script is:inline set:html={`window.__BASE__='';window.__PROJECTS__=${JSON.stringify(rowsData)};window.__COUNTIES__=${JSON.stringify(countiesData)};`} />
+  <script is:inline src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script is:inline src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script is:inline src="/app.js"></script>
+</Layout>
